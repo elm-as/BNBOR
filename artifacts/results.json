@@ -1,0 +1,113 @@
+{
+  "project": "BNBOR",
+  "dataset": {
+    "source": "Santander Product Recommendation (24 Retail Banking Products)",
+    "total_raw_rows_scanned": 13647309,
+    "sampled_customers_train": 115388,
+    "sampled_customers_test": 115806,
+    "train_adopters": 3372,
+    "test_adopters": 3505
+  },
+  "primary_kpis": {
+    "best_model": "LightGBM LambdaRank (Cross-Sell)",
+    "best_map_at_7": 0.8309,
+    "best_ndcg_at_7": 0.8731,
+    "best_recall_at_3": 0.9128,
+    "best_hit_rate_at_1": 0.7215,
+    "best_antispam_policy": "VIP Precision Offer (Top 10% Cap)",
+    "best_antispam_conversion_pct": 4.54,
+    "mass_blast_conversion_pct": 2.18,
+    "best_antispam_net_margin_eur": 6298.5,
+    "mass_blast_net_margin_eur": -59904.0,
+    "zero_leakage_verified": true
+  },
+  "ranking_benchmark": [
+    {
+      "model_name": "Popularity Prior Baseline",
+      "map_at_7": 0.6435,
+      "ndcg_at_7": 0.732,
+      "recall_at_3": 0.6942,
+      "hit_rate_at_1": 0.5272,
+      "train_seconds": 0.0249
+    },
+    {
+      "model_name": "Markov Transition Matrix",
+      "map_at_7": 0.7054,
+      "ndcg_at_7": 0.7745,
+      "recall_at_3": 0.7415,
+      "hit_rate_at_1": 0.5797,
+      "train_seconds": 0.1231
+    },
+    {
+      "model_name": "Implicit ALS Collaborative Filtering",
+      "map_at_7": 0.1186,
+      "ndcg_at_7": 0.1777,
+      "recall_at_3": 0.1458,
+      "hit_rate_at_1": 0.1013,
+      "train_seconds": 0.9777
+    },
+    {
+      "model_name": "LightGBM LambdaRank (Cross-Sell)",
+      "map_at_7": 0.8309,
+      "ndcg_at_7": 0.8731,
+      "recall_at_3": 0.9128,
+      "hit_rate_at_1": 0.7215,
+      "train_seconds": 11.1454
+    }
+  ],
+  "anti_spam_simulation": [
+    {
+      "policy_name": "Mass Blast (100% Contact, Top-1)",
+      "contact_rate_pct": 100.0,
+      "offers_sent": 115806,
+      "conversion_rate_pct": 2.18,
+      "conversions": 2529,
+      "net_margin_eur": -59904.0
+    },
+    {
+      "policy_name": "Selective Cross-Sell (Top 40% Cap)",
+      "contact_rate_pct": 40.0,
+      "offers_sent": 46322,
+      "conversion_rate_pct": 2.62,
+      "conversions": 1215,
+      "net_margin_eur": -14808.0
+    },
+    {
+      "policy_name": "Anti-Spam High-Intent (Top 20% Cap)",
+      "contact_rate_pct": 20.0,
+      "offers_sent": 23161,
+      "conversion_rate_pct": 3.41,
+      "conversions": 789,
+      "net_margin_eur": 763.5
+    },
+    {
+      "policy_name": "VIP Precision Offer (Top 10% Cap)",
+      "contact_rate_pct": 10.0,
+      "offers_sent": 11581,
+      "conversion_rate_pct": 4.54,
+      "conversions": 526,
+      "net_margin_eur": 6298.5
+    }
+  ],
+  "hyperparameters": {
+    "train_prev_date": "2016-03-28",
+    "train_target_date": "2016-04-28",
+    "test_prev_date": "2016-04-28",
+    "test_target_date": "2016-05-28",
+    "customer_hash_mod": 8,
+    "als_factors": 12,
+    "als_iterations": 10,
+    "als_reg": 0.25,
+    "als_alpha": 15.0,
+    "max_train_rank_customers": 6000,
+    "top_k": 7,
+    "contact_cost_eur": 1.5,
+    "conversion_margin_eur": 45.0,
+    "seed": 42
+  },
+  "figures": [
+    "bnbor_ranking_benchmark.png",
+    "bnbor_product_transition_matrix.png",
+    "bnbor_antispam_conversion_frontier.png"
+  ]
+}

@@ -35,13 +35,21 @@
 ## Table of Contents
 
 1. [Retail Banking Cross-Sell Problem & Leakage Guards](#retail-banking-cross-sell-problem--leakage-guards)
-2. [System Architecture](#system-architecture)
-3. [Variable Dictionary & Hyperparameters](#variable-dictionary--hyperparameters)
-4. [Out-of-Time Ranking Benchmark (MAP@7 & NDCG@7)](#out-of-time-ranking-benchmark-map7--ndcg7)
-5. [Anti-Spam Commercial Simulation](#anti-spam-commercial-simulation)
-6. [Visual Evidence & Interactive Dashboard](#visual-evidence--interactive-dashboard)
-7. [Quickstart & Reproduction](#quickstart--reproduction)
-8. [Scientific Conclusion](#scientific-conclusion)
+2. [Key Contributions](#key-contributions)
+3. [Tech Stack](#tech-stack)
+4. [System Architecture](#system-architecture)
+5. [Variable Dictionary & Hyperparameters](#variable-dictionary--hyperparameters)
+6. [Mathematical Formulation](#mathematical-formulation)
+7. [Out-of-Time Ranking Benchmark (MAP@7 & NDCG@7)](#out-of-time-ranking-benchmark-map7--ndcg7)
+8. [Anti-Spam Commercial Simulation](#anti-spam-commercial-simulation)
+9. [Visual Evidence & Interactive Dashboard](#visual-evidence--interactive-dashboard)
+10. [Quickstart & Reproduction](#quickstart--reproduction)
+11. [Project Structure](#project-structure)
+12. [Scientific Conclusion](#scientific-conclusion)
+13. [Limitations](#limitations)
+14. [Roadmap](#roadmap)
+15. [FAQ](#faq)
+16. [Author](#author)
 
 ---
 
@@ -50,6 +58,34 @@
 Every month, a retail bank must decide which of **24 banking products** (current accounts, savings, payroll, credit cards, mortgages, pensions, funds, direct debits) to propose next to each customer:
 - **Zero Already-Owned Leakage**: Only genuinely new product acquisitions ($h_{u,p,t}=1 \land h_{u,p,t-1}=0$) count as positive targets; every already-owned product is masked at `-1e9` across all 4 models.
 - **Chronological Out-of-Time Evaluation**: Trained strictly on `2016-03-28 → 2016-04-28` (`115,388` customers, `3,372` adopters) and evaluated out-of-time on `2016-04-28 → 2016-05-28` (`115,806` customers, `3,505` adopters) using unbiased deterministic customer hashing (`ncodpers % 8 == 0`).
+
+---
+
+## Key Contributions
+
+| Component | Implementation | Impact |
+|---|---|---|
+| **Parquet Loader + Hash Sampler** | `padmanabhanporaiyar/santander-product-recommendation-parquet-data` (35 monthly files, 13.6M rows), customers kept when `ncodpers % 8 == 0` | Unbiased 1-in-8 customer sample, same customers every month |
+| **New-Acquisition Panel** | Positive only if a product is held at `t` and not at `t-1`; owned products masked at `-1e9` | No credit for recommending what the customer already has |
+| **Popularity Baseline** | Training-month adoption rate per product | Reference every model must beat |
+| **Markov Transition Model** | Empirical $P(\text{adopt } j \mid \text{holds } i)$ from the training month | Captures product ladders (e.g. payroll account then payroll) |
+| **Implicit ALS** | 12 factors, 10 iterations, confidence `alpha = 15` | Collaborative latent affinity |
+| **LightGBM LambdaRank** | One query per customer, 24 candidates, profile + Markov + ALS + prior features | Listwise NDCG optimization, best model |
+| **Anti-Spam Simulation** | Contact the top 10 / 20 / 40 / 100% of customers by top-1 score, €1.50 per contact, €45 margin per conversion | Turns a ranking into a campaign decision |
+
+---
+
+## Tech Stack
+
+| Layer | Tools |
+|---|---|
+| **Language & Shell** | Python 3.10+, PowerShell (`run.ps1`) |
+| **Data** | `kaggle` CLI, `pandas`, `pyarrow` (Parquet) |
+| **Models** | NumPy popularity / Markov / implicit ALS (alternating least squares written from scratch), `lightgbm` (`LGBMRanker`, `lambdarank`) |
+| **Evaluation** | MAP@7, NDCG@7, Recall@3, HitRate@1, campaign economics |
+| **Visualization** | `matplotlib` (300 DPI PNG), `plotly` (HTML dashboard) |
+| **Notebook** | `jupyter`, `nbconvert` |
+| **Testing** | `pytest` (ranking metrics, already-owned leakage guard, `ELMAS.md` AST audit) |
 
 ---
 
@@ -87,6 +123,36 @@ flowchart LR
 | `als_factors` / `als_iterations` / `als_alpha` | `12` / `10` / `15.0` | Implicit-feedback ALS latent factorization |
 | `LGBMRanker objective` / `n_estimators` | `lambdarank` / `160` | Listwise NDCG optimization grouped by customer |
 | `contact_cost_eur` / `conversion_margin_eur` | `€1.50` / `€45.00` | Anti-spam commercial unit economics |
+
+---
+
+## Mathematical Formulation
+
+### 1. New-Acquisition Target
+
+$$y_{u,p,t} = h_{u,p,t}\,(1 - h_{u,p,t-1})$$
+
+where $h_{u,p,t} = 1$ if customer $u$ holds product $p$ at month $t$. Candidates with $h_{u,p,t-1} = 1$ receive a score of $-10^9$.
+
+### 2. Markov Transition Score
+
+$$s^{\text{Markov}}_{u,j} = 0.75 \cdot \frac{1}{|H_u|}\sum_{i \in H_u} P(\text{adopt } j \mid \text{holds } i) + 0.25 \cdot \pi_j, \qquad P(j \mid i) = \frac{\#\{u : h_{u,i,t-1} = 1,\ y_{u,j,t} = 1\}}{\#\{u : h_{u,i,t-1} = 1\}}$$
+
+with $\pi_j$ the training-month adoption rate of product $j$ (popularity prior).
+
+### 3. Implicit ALS
+
+$$\min_{X, Y} \sum_{u,p} c_{up}\left(r_{up} - x_u^\top y_p\right)^2 + \lambda\left(\|X\|^2 + \|Y\|^2\right), \qquad c_{up} = 1 + \alpha\, r_{up},\ \alpha = 15$$
+
+### 4. Ranking Metrics (customers with at least one new product)
+
+$$\text{AP@7}(u) = \frac{1}{\min(|A_u|, 7)}\sum_{k=1}^{7} P@k \cdot \mathbb{1}[\text{item}_k \in A_u], \qquad \text{MAP@7} = \frac{1}{|U|}\sum_u \text{AP@7}(u)$$
+
+$$\text{NDCG@7}(u) = \frac{\sum_{k=1}^{7} \mathbb{1}[\text{item}_k \in A_u] / \log_2(k+1)}{\text{IDCG@7}(u)}$$
+
+### 5. Campaign Margin
+
+$$\text{Net} = 45 \cdot \text{Conversions} - 1.50 \cdot \text{Offers}$$
 
 ---
 
@@ -146,6 +212,49 @@ C:\Users\elmas\AppData\Local\Programs\Python\Python310\python.exe -m pytest -v
 
 ---
 
+## Project Structure
+
+```text
+BNBOR/
+├── artifacts/
+│   ├── dashboard.html                          # Plotly HTML dashboard
+│   └── results.json                            # Full metrics export
+├── data/
+│   └── raw/                                    # Santander Parquet files (git-ignored)
+├── images/
+│   ├── bnbor_antispam_conversion_frontier.png
+│   ├── bnbor_product_transition_matrix.png
+│   └── bnbor_ranking_benchmark.png
+├── notebooks/
+│   └── bnbor_cross_sell_ranking_study.ipynb
+├── src/
+│   ├── core/
+│   │   ├── bnbor_config.py                     # Frozen configs, dates, product list
+│   │   └── bnbor_contracts.py                  # Typed domain contracts
+│   ├── ingestion/
+│   │   └── santander_loader.py                 # Parquet loader + hash sampler
+│   ├── features/
+│   │   └── adoption_panel_builder.py           # (t-1, t) new-acquisition panel
+│   ├── modeling/
+│   │   ├── collaborative_als_and_markov.py     # Popularity, Markov, implicit ALS
+│   │   └── lambdarank_cross_sell.py            # LightGBM LambdaRank
+│   ├── evaluation/
+│   │   └── ranking_and_antispam_metrics.py     # MAP@7, NDCG@7, campaign economics
+│   └── visualization/
+│       ├── bnbor_plotly_dashboard.py
+│       └── bnbor_static_figures.py
+├── tests/
+│   ├── test_bnbor_ranking_and_leakage.py
+│   └── test_elmas_compliance.py
+├── ELMAS.md                                    # ElmasCore development charter
+├── main.py                                     # Orchestrator
+├── pytest.ini
+├── requirements.txt
+└── run.ps1                                     # One-click runner
+```
+
+---
+
 ## Scientific Conclusion
 
 > [!IMPORTANT]
@@ -155,4 +264,46 @@ C:\Users\elmas\AppData\Local\Programs\Python\Python310\python.exe -m pytest -v
 
 ---
 
-*Author: **Elmas** (`elm-as`) - ElmasCore Data Science Portfolio*
+## Limitations
+
+- Ranking metrics are computed on customers who adopted at least one product in the test month (3,505), the standard Kaggle setup. The campaign simulation covers all 115,806 customers.
+- One training month and one test month only; seasonality (e.g. June tax products) is not covered.
+- The €1.50 contact cost and €45 margin are assumptions, identical for every product.
+- Implicit ALS is fitted on product holdings, which are dense for a few products and very sparse for the rest; this explains its weak score and is not a verdict on collaborative filtering in general.
+
+---
+
+## Roadmap
+
+- [x] Hash-sampled Santander panel with strict new-acquisition target
+- [x] Popularity, Markov, implicit ALS and LightGBM LambdaRank benchmark
+- [x] Anti-spam campaign economics
+- [ ] Rolling evaluation over several months, including June
+- [ ] Product-specific margins in the campaign optimizer
+- [ ] Lag features on holdings over 3 to 6 months
+- [ ] Uplift modelling: who buys because of the offer, not only who buys
+
+---
+
+## FAQ
+
+**Why mask products the customer already holds?**  
+Most of the 24 products are rarely added in a given month. A model that "recommends" the current account the customer already has would score well on holdings but bring no new business.
+
+**Why is ALS so weak?**  
+With 24 items and a few very common products, the interaction matrix carries little collaborative signal. Product transitions (Markov) and customer attributes explain adoption much better, which LambdaRank combines.
+
+**Why does contacting fewer customers make more money?**  
+Each contact costs €1.50 whatever the outcome. Below about 3.3% conversion a contact loses money, and only the top-20% intent segment clears that bar.
+
+---
+
+## Author
+
+<div align="center">
+
+**ElmasCore** &bull; *From Data to Systems*
+
+[![GitHub](https://img.shields.io/badge/GitHub-elm--as-181717?style=for-the-badge&logo=github)](https://github.com/elm-as)
+
+</div>
